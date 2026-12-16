@@ -1,0 +1,377 @@
+\documentclass{article}
+\usepackage{graphicx} % Required for inserting images
+
+
+\usepackage{float}
+\usepackage{placeins}
+
+\title{\textit{Death By 1000 Cuts: Spectral Equity Clustering by Cheeger's Inequality}
+}
+\author{\large Jacob Hiser\\ 
+\large Numerical Methods for Data Analysis, Columbia University}
+
+\date{December 2026}
+
+
+
+
+
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+
+
+\begin{document}
+
+\maketitle
+
+\section*{I. Introduction \& Motivation}
+
+At first glance, spectral clustering seems like an overthinker's substitute for a simple $k$-means clustering algorithm. In most geometric cases spectral clustering serves little purpose, and quickly eats up memory since solving the initial cut optimization is an NP-hard problem that carries a high flop count. However, while normal clustering algorithms thrive in a normed Euclidean space, they often break on complex surfaces like manifolds, rings, or spirals. Because spectral clustering uses eigendecomposition and graph Laplacians to form connected groups, it looks at data in a fundamentally different way. For our purposes, any complex space creates an inherent distinction between the idea of connectivity and proximity.
+
+In determining the utilization of a spectral clustering algorithm, we should always ask the simple question: \textit{Can we intuit some global relationship simply by drawing straight lines?} If not, we can decompose local distance into the graph Laplacian $L = D - W$, where $D$ is a diagonal matrix containing the degree connections, and $W$ is an adjacency matrix formed by the Gaussian Kernel:
+\[
+W_{ij} = \exp\left(-\frac{\|x_i - x_j\|_2^2}{2\sigma^2}\right).
+\]
+We can also effectively model the process as a random-walk Laplacian $L_{\mathrm{rw}} = I - P$, smoothing the probabilities into a stochastic matrix $P = D^{-1}W$ where $P$ functions as a transition matrix. Modeling a graph this way allows us to look at complex data algebraically and probabilistically, and even geometrically if we want to use the symmetric normalized graph Laplacian $L_{\mathrm{sym}} = I - D^{-1/2} W D^{-1/2}$.
+
+However, once again, we encounter dimensional impediments. Solving spectral clustering, much like any other clustering algorithm, means relying on best approximations of distance, which is often hard to do in non-Euclidean spaces. To provide a backstop of the worst possible cuts, we need to find an equation that bounds the gap between the continuous spectral relaxation ($\lambda_2$) and the optimal discrete cut ($h_G$). To do this, we use Cheeger's Inequality:
+\[
+\frac{\lambda_2}{2} \le h_G \le \sqrt{2\lambda_2}.
+\]
+
+To understand the practical uses of spectral clustering and Cheeger's Inequality, we will look at a few examples of how the algorithm can be formed, evaluated numerically and stochastically, and modeled on financial data.
+
+\section*{II. Mathematical Background}
+
+\subsection*{2.1 The Graph Laplacian and Its Quadratic Form}
+
+Once we express $L = D - W$ in terms of its diagonal degree matrix $D$ and its weighted adjacency matrix $W$, we can expand its quadratic form as
+\[
+x^\top L x = \frac{1}{2} \sum_{i,j=1}^n W_{ij}(x_i - x_j)^2.
+\]
+This is essentially a weighted least-squares problem that penalizes hops across clusters while fitting for connectivity among linked nodes. For spectral clustering, this minimization objective is applied to the sorting and embedding of nodes rather than data fitting, with the coordinate gap $x_i - x_j$ weighing candidate cluster separations iteratively against node connectivity. The crucial mechanism is the connectivity multiplier $W_{ij}$, which affixes a large penalty on separations between nodes strongly linked by the RBF kernel, such that a large $W_{ij}$ forces $x_i - x_j$ close to $0$. The algorithm is also prevented from collapsing all points into a single cluster by the orthogonality constraints placed on each successive eigenvector. In practice, we use the eigengap heuristic $\lambda_{k+1} - \lambda_k$ to identify which eigenvalue jump separates distinct clusters and sort iteratively.
+
+\subsection*{2.2 The Random-Walk Laplacian, Reversibility, and Conductance}
+
+Viewing a graph as a series of probabilistic jumps is one of the clearest ways to intuit the advantages of spectral clustering. With this in mind, we shift our perspective from geometric space to a Markov process governed by stochastic matrices. We form the row-stochastic transition matrix $P = D^{-1}W$, where each entry $P_{ij} = W_{ij}/d_i$ represents the edge weight normalized by vertex $i$'s total degree, determining the one-step probability of jumping from node $i$ to node $j$. We recover the random-walk Laplacian operator directly by left-multiplying the unnormalized Laplacian by $D^{-1}$:
+\[
+L_{\mathrm{rw}} = D^{-1}L = D^{-1}(D - W) = I - P,
+\]
+which is similar to the symmetric normalized Laplacian via $L_{\mathrm{rw}} = D^{-1/2}L_{\mathrm{sym}}D^{1/2}$ and therefore shares the exact same real eigenvalues $0 = \lambda_1 < \lambda_2 \le \dots \le \lambda_n \le 2$ on a connected graph.
+
+This formulation allows us to establish the stationary and reversibility properties of the Markov chain. Define the total volume of the graph as $\operatorname{vol}(V) = \sum_{k=1}^n d_k$, and let the stationary distribution be
+\[
+\pi_i = \frac{d_i}{\operatorname{vol}(V)},
+\]
+which applies the same probability normalization to vertex degrees that $P = D^{-1}W$ applies to edge weights. Using the symmetry of our undirected adjacency matrix ($W_{ij} = W_{ji}$), we obtain the detailed balance condition:
+\[
+\pi_i P_{ij} = \frac{d_i}{\operatorname{vol}(V)} \left(\frac{W_{ij}}{d_i}\right) = \frac{W_{ij}}{\operatorname{vol}(V)} = \frac{W_{ji}}{\operatorname{vol}(V)} = \frac{d_j}{\operatorname{vol}(V)} \left(\frac{W_{ji}}{d_j}\right) = \pi_j P_{ji}.
+\]
+Because $\pi_i P_{ij} = \pi_j P_{ji}$ holds for all pairs $(i, j)$, the random walk is a reversible Markov process with stationary distribution $\pi$.
+
+With $\pi$ established, we evaluate the stationary mass $\pi(S) = \sum_{i \in S} \pi_i$, which is the steady-state probability that our random walker is currently inside a subset $S \subset V$. We define the boundary flow $Q(S, \bar{S}) = \sum_{i \in S,\, j \in \bar{S}} \pi_i P_{ij} = \mathbb{P}_\pi(X_0 \in S,\, X_1 \in \bar{S})$ as the steady-state probability traffic crossing from $S$ to $\bar{S}$ in a single step. Normalizing this boundary traffic by the smaller cluster's stationary mass defines the \emph{conductance} $\phi(S)$, which for $0 < \pi(S) \le \frac{1}{2}$ equals the conditional one-step escape probability out of $S$:
+\[
+\phi(S) = \frac{Q(S, \bar{S})}{\min\bigl(\pi(S), \pi(\bar{S})\bigr)} = \mathbb{P}_\pi(X_1 \in \bar{S} \mid X_0 \in S), \qquad h_G = \min_{0 < \pi(S) \le 1/2} \phi(S).
+\]
+
+\subsection*{2.3 The Dirichlet Form and Induced Rayleigh Quotient}
+
+In the unnormalized Laplacian $L$, we determine our graph cut through the eigenvector corresponding to the first non-zero eigenvalue $\lambda_2$, known as the Fiedler vector. Since the random-walk Laplacian $L_{\mathrm{rw}} = D^{-1}L = I - P$ is not symmetric under the standard Euclidean inner product, we cannot apply standard symmetric Rayleigh-quotient minimization directly to recover $\lambda_2$ and its eigenvector. To restore symmetry, we weight vertices by the stationary distribution vector $\pi = (\pi_1, \dots, \pi_n)^\top$ via the stationary inner product
+\[
+\langle f, g \rangle_\pi = \sum_{i=1}^n \pi_i f(i) g(i) = f^\top \Pi g,
+\]
+where $\Pi = \operatorname{diag}(\pi_1, \dots, \pi_n)$ acts as the Gram (mass) matrix in the denominator of a generalized Rayleigh quotient. Defining the numerator via the associated \emph{Dirichlet form} $\mathcal{E}(f, f) := \langle f, (I - P)f \rangle_\pi$ and applying detailed balance ($\pi_i P_{ij} = \pi_j P_{ji}$), we obtain
+\[
+\mathcal{E}(f, f) = \frac{1}{2} \sum_{i,j=1}^n \pi_i P_{ij}\bigl(f(i) - f(j)\bigr)^2, \qquad \lambda_2 = \min_{\substack{f \neq 0 \\ \mathbb{E}_\pi[f] = 0}} \frac{\mathcal{E}(f, f)}{\langle f, f \rangle_\pi}.
+\]
+Here we write \(f : V \to \mathbb{R}\), identified with a vector \(f \in \mathbb{R}^n\), to denote a real-valued function on the Markov chain. The stationary inner product \(\langle \cdot, \cdot \rangle_\pi\) stabilizes \(L_{\mathrm{rw}} = D^{-1}L = I - P\) such that \(\Pi L_{\mathrm{rw}}\) becomes Hermitian, satisfying
+\(\begin{equation}\Pi (I-P)=\big(\Pi (I-P)\big)^{*},\end{equation}\)
+while the induced squared norm \(\langle f, f \rangle_\pi = f^\top \Pi f = \Vert{}f\Vert{}_\pi^2\) defines the stationary metric. Pairing this with the Dirichlet form \(\mathcal{E}(f,f) = f^\top \Pi (I - P) f\) yields the constrained Rayleigh quotient
+\(\begin{equation}\lambda _{2}=\min _{\mathbb{E}_{\pi }[f]=0,\,f\ne 0}\frac{\mathcal{E}(f,f)}{\|{}f\|{}_{\pi }^{2}},\end{equation}\)
+giving the spectral gap \(\lambda _{2}\) and its associated Fiedler eigenvector \(f_{2}\), which will be used to bound the Cheeger constant \(h_{G}\)—our minimum-conductance cut, representing the partition least likely to experience probability leakage.
+
+\subsection*{2.4 Cheeger's Inequality Proof}
+
+\paragraph{Part 1: The Lower Bound}Let $S \subset V$ be the optimal partition such that the Cheeger constant satisfies $h_G = min(\phi(S)$). Given clusters $S$ and its complement $\bar{S}$, we can take $\pi(\bar{S}) \le \frac{1}{2}$ to be the smaller stationary mass, which implies $\pi(S) = 1 - \pi(\bar{S}) \ge \frac{1}{2}$ and $h_G = \frac{Q(S, \bar{S})}{\pi(\bar{S})}$. We can then define the pairwise cluster function $f : V \to \mathbb{R}$ by
+\begin{equation}
+f(i) = \begin{cases}
+\dfrac{1}{\pi(S)}, & i \in S, \\[6pt]
+-\dfrac{1}{\pi(\bar{S})}, & i \in \bar{S}.
+\end{cases}
+\end{equation}
+First, we ensure that $f$ satisfies the edge-case expectation:
+\begin{equation}
+\mathbb{E}_\pi[f] = \pi(S)\left(\frac{1}{\pi(S)}\right) + \pi(\bar{S})\left(-\frac{1}{\pi(\bar{S})}\right) = 1 - 1 = 0.
+\end{equation}
+
+From here, we compute the induced squared norm $\|f\|_\pi^2$ explicitly or (as the second moment  of the Bernoulli distributions moment generating function if you prefer) under $\pi$:
+\begin{equation}
+\|f\|_\pi^2 = \langle f, f \rangle_\pi = \pi(S)\left(\frac{1}{\pi(S)}\right)^2 + \pi(\bar{S})\left(-\frac{1}{\pi(\bar{S})}\right)^2 = \frac{1}{\pi(S)} + \frac{1}{\pi(\bar{S})} = \frac{\pi(\bar{S}) + \pi(S)}{\pi(S)\pi(\bar{S})} = \frac{1}{\pi(S)\pi(\bar{S})}.
+\end{equation}
+Next, we evaluate the pairwise difference terms $(f(i) - f(j))^2$ in the Dirichlet form $\mathcal{E}(f,f)$ across the partition boundaries via the contribution table below:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.8}
+\begin{tabular}{c c c}
+\hline
+\textbf{Region Pair $(i, j)$} & \textbf{Difference $f(i) - f(j)$} & \textbf{Squared Term $(f(i) - f(j))^2$} \\
+\hline
+$i \in S,\; j \in S$ & $0$ & $0$ \\
+$i \in \bar{S},\; j \in \bar{S}$ & $0$ & $0$ \\
+$i \in S,\; j \in \bar{S}$ & $\dfrac{1}{\pi(S)} + \dfrac{1}{\pi(\bar{S})} = \dfrac{1}{\pi(S)\pi(\bar{S})}$ & $\dfrac{1}{\pi(S)^2\pi(\bar{S})^2}$ \\
+$i \in \bar{S},\; j \in S$ & $-\dfrac{1}{\pi(\bar{S})} - \dfrac{1}{\pi(S)} = -\dfrac{1}{\pi(S)\pi(\bar{S})}$ & $\dfrac{1}{\pi(S)^2\pi(\bar{S})^2}$ \\
+\hline
+\end{tabular}
+\end{center}
+
+From here, recall our conductance formula $\phi(S) = \frac{Q(S, \bar{S})}{\min(\pi(S), \pi(\bar{S}))}$, where $Q(S, \bar{S}) = \sum_{i \in S,\, j \in \bar{S}} \pi_i P_{ij}$ defines the equilibrium probability flow crossing the cut boundary. Substituting the non-zero boundary entries from the contribution table into the Dirichlet form $\mathcal{E}(f,f)$ and applying detailed balance ($Q(S, \bar{S}) = Q(\bar{S}, S)$) yields
+\begin{equation}
+\mathcal{E}(f,f) = \frac{1}{2}\Big(Q(S, \bar{S}) + Q(\bar{S}, S)\Big)\frac{1}{\pi(S)^2\pi(\bar{S})^2} = \frac{Q(S, \bar{S})}{\pi(S)^2\pi(\bar{S})^2}.
+\end{equation}
+Dividing by our induced squared norm $\|f\|_\pi^2 = \frac{1}{\pi(S)\pi(\bar{S})}$ inside the Rayleigh quotient characterization of the spectral gap $\lambda_2$ gives
+\begin{equation}
+\lambda_2 \le \frac{\mathcal{E}(f,f)}{\|f\|_\pi^2} = \frac{Q(S, \bar{S}) / \pi(S)^2\pi(\bar{S})^2}{1 / \pi(S)\pi(\bar{S})} = \frac{Q(S, \bar{S})}{\pi(S)\pi(\bar{S})} = \frac{h_G}{\pi(S)},
+\end{equation}
+where we used $h_G = \phi(S) = \frac{Q(S, \bar{S})}{\pi(\bar{S})}$ since $\pi(\bar{S}) \le \frac{1}{2}$. Finally, because $\pi(S) \ge \frac{1}{2}$ implies $\frac{1}{\pi(S)} \le 2$, we obtain
+\begin{equation}
+\lambda_2 \le 2h_G \implies \frac{\lambda_2}{2} \le h_G,
+\end{equation}
+completing the lower bound.
+
+\paragraph{Part 2: The Upper Bound ($h_G \le \sqrt{2\lambda_2}$).}
+We want to establish the upper bound \(h_G \le \sqrt{2\lambda_2}\) by showing that there exists at least one valid cut \(S^* \subset V\) with \(\pi(S^*) \le \frac{1}{2}\) whose conductance satisfies \(\phi(S^*) \le \sqrt{2\lambda_2}\). Given that the Fiedler vector \(f_{2}\) is orthogonal to the constant vector \(\mathbf{1}\), its weighted average is zero (\(\langle f_2, \mathbf{1} \rangle_\pi = 0\)). We choose a \(\pi \)-median \(c \in \mathbb{R}\) of \(f_{2}\) and apply the constant shift
+\(g=f_{2}-c\mathbf{1},\)
+so that the median of \(g\) is shifted to \(0\). Subtracting a constant leaves all pairwise edge differences unchanged—meaning \(\mathcal{E}(g, g) = \mathcal{E}(f_2, f_2)\)—while only increasing the \(\pi \)-norm (\(\Vert g \Vert_\pi^2 = \Vert f_2 \Vert_\pi^2 + c^2 \ge \Vert f_2 \Vert_\pi^2\)), which keeps the Rayleigh quotient bounded by \(\frac{\mathcal{E}(g, g)}{\Vert g \Vert_\pi^2} \le \lambda_2\). Centering the median at \(0\) ensures that at most \(\frac{1}{2}\) of the stationary mass lies strictly above \(0\) and at most \(\frac{1}{2}\) lies strictly below \(0\):
+\(\pi (\{i\in V:g(i)>0\})\le \frac{1}{2}\quad \text{and}\quad \pi (\{i\in V:g(i)<0\})\le \frac{1}{2}.\)
+
+We can separate the nodes into non-negative vectors $g_+ = \max(g, 0)$ and $g_- = \max(-g, 0)$, and take the Rayleigh quotients of both:
+\[
+\frac{\mathcal{E}(g_+, g_+)}{\Vert g_+ \Vert_\pi^2} \quad \text{and} \quad \frac{\mathcal{E}(g_-, g_-)}{\Vert g_- \Vert_\pi^2}.
+\]
+By the mediant theorem, we define a new threshold vector $h \in \{g_+, g_-\}$ whose Rayleigh quotient satisfies
+\[
+\frac{\mathcal{E}(h, h)}{\Vert h \Vert_\pi^2} \le \frac{\mathcal{E}(g, g)}{\Vert g \Vert_\pi^2} \le \lambda_2,
+\]
+with support bounded by $\pi(\{i \in V : h_i > 0\}) \le \frac{1}{2}$. Normalizing $h$ so that $0 \le h_i \le 1$ (with $\max_{i \in V} h_i = 1$, giving $h_i \ge h_i^2$), we form the graph partitions $(S_t, \bar{S}_t)$ using the vector $h$, which gives us a family of sweep cuts
+\[
+S_t = \{i \in V : h_i > t\}
+\]
+for thresholds $t \in [0, 1)$, each satisfying $\pi(S_t) \le \frac{1}{2}$ and conductance $\phi(S_t) = \frac{Q(S_t, \bar{S}_t)}{\pi(S_t)}$.
+
+Finding a qualifying cut $S^*$ within the sweep family $\{S_t : t \in [0, 1)\}$ amounts to showing that at least one threshold achieves conductance at most $\sqrt{2\lambda_2}$. To do this, we integrate both the numerator $Q(S_t, \bar{S}_t)$ and the denominator $\pi(S_t)$ over $t \in [0, 1)$ to obtain their weighted averages across all thresholds. By the layer-cake identity and the discrete coarea formula,
+\[
+\int_0^1 \pi(S_t)\,dt = \sum_{i \in V} \pi_i h_i \ge \sum_{i \in V} \pi_i h_i^2 = \Vert h \Vert_\pi^2,
+\]
+and
+\[
+\int_0^1 Q(S_t, \bar{S}_t)\,dt = \frac{1}{2} \sum_{i,j \in V} Q(i,j)\vert h_i - h_j \vert.
+\]
+Applying the Cauchy--Schwarz inequality to bound the linear edge differences in terms of the squared Dirichlet form $\mathcal{E}(h,h)$ and the $\pi$-norm $\Vert h \Vert_\pi^2$ yields
+\[
+\int_0^1 Q(S_t, \bar{S}_t)\,dt \le \sqrt{\frac{1}{2}\sum_{i,j \in V} Q(i,j)(h_i - h_j)^2} \cdot \sqrt{\frac{1}{2}\sum_{i,j \in V} Q(i,j)(h_i + h_j)^2} \le \sqrt{2\,\mathcal{E}(h,h)\,\Vert h \Vert_\pi^2}.
+\]
+Comparing the two integrals gives
+\[
+\frac{\int_0^1 Q(S_t, \bar{S}_t)\,dt}{\int_0^1 \pi(S_t)\,dt} \le \frac{\sqrt{2\,\mathcal{E}(h,h)\,\Vert h \Vert_\pi^2}}{\Vert h \Vert_\pi^2} = \sqrt{2\,\frac{\mathcal{E}(h,h)}{\Vert h \Vert_\pi^2}} \le \sqrt{2\lambda_2}.
+\]
+Consequently, there must exist at least one threshold $t^* \in [0, 1)$ such that $S^* = S_{t^*}$ satisfies $\phi(S^*) = \frac{Q(S^*, \bar{S}^*)}{\pi(S^*)} \le \sqrt{2\lambda_2}$, which establishes $h_G \le \sqrt{2\lambda_2}$.
+
+
+
+
+
+
+
+
+\FloatBarrier
+\section*{III. Numerical Algorithm}
+
+Following the derivation of Cheeger's inequality, our numerical algorithm seeks to recover the optimal sweep cut $S^*$ and evaluate multi-cluster sector recovery. We construct our graph from a 40-stock dataset spanning four distinct GICS asset sectors (10 equities each) over 750 trading days, testing whether spectral partitioning uncovers structural boundaries that substantiate known co-movement properties across equities. To construct the Laplacians $L$, $L_{\mathrm{rw}}$, and $L_{\mathrm{sym}}$, we map pairwise return correlations $\rho_{ij}$ to Mantegna metric distances $d_{ij} = \sqrt{2(1 - \rho_{ij})}$ \cite{mantegna1999}—equivalently, the normalized Euclidean distance between standardized return series—and pass them into a Gaussian radial basis function (RBF) kernel $W_{ij} = \exp(-d_{ij}^2 / (2\sigma^2))$ with $W_{ii} = 0$. Using raw correlation coefficients directly as edge weights would allow negative entries ($W_{ij} < 0$), violating both the positive semidefiniteness condition $x^\top L x = \frac{1}{2}\sum_{i,j} W_{ij}(x_i - x_j)^2 \ge 0$ and the non-negativity required for valid Markov transition probabilities $P_{ij} = W_{ij}/d_i$. Using the Mantenga distances to form our degree matrix D, we can form the following Laplacians:
+
+
+ 
+\begin{figure}[H]
+    \centering
+    \makebox[\textwidth][c]{\includegraphics[width=1.08\textwidth]{Laplacians.png}}
+    \caption{Matrix heatmaps of three Graph Laplacian embeddings across 40 S\&P 500 equities ordered by GICS sector ($\sigma = 0.50$).}
+    \label{fig:laplacian_heatmaps}
+\end{figure}
+
+ We can see that the two NCut Laplacians($L_{\mathrm{rw}}$ and $L_{\mathrm{sym}}$)  cluster contrast far more evenly across asset classes, whereas unnormalized $L$ (underlying RatioCut) is dominated by heterogeneous raw node degrees—leaving high-degree sectors centrally concentrated while washing out lower-degree clusters.
+
+
+
+
+
+From here, finding $S^*$ is a direct application of the stable Fiedler vector $f_2 = D^{-1/2}u_2$ (derived from the second eigenvector $u_2$ of $L_{\mathrm{sym}}$), whose eigenvalue $\lambda_2$ fixes the theoretical Cheeger interval $[\lambda_2 / 2, \sqrt{2\lambda_2}]$ bounding $h_G$. Sorting the $40$ equities along $f_2$ and sweeping across all $39$ nested prefix cuts $S_m = \{v_1, \dots, v_m\}$, we select
+\[
+S^* = \arg\min_{1 \le m \le 39} \phi(S_m), \qquad \phi(S_m) = \frac{Q(S_m, \bar{S}_m)}{\min\bigl(\pi(S_m), \pi(\bar{S}_m)\bigr)}.
+\]
+Because $S^*$ minimizes conductance, it keeps strongly correlated clusters together while slicing across low-correlation bottlenecks, allowing us to attach semantic interpretations such as ``defensive'' or ``energy'' based on known equity properties to the resulting partition. The advantages of using an NCut algorithm are theoretically reflected in the partition, rather than using the unnormalized Laplacian cut/vertex count $|S|$). Conductance normalizes equilibrium boundary traffic $Q(S^*, \bar{S}^*)$ by stationary probability mass $\pi(S^*)$ (weighted degree volume), capturing the escape probability of a random walk across regimes without trivially isolating low-degree outliers.
+
+In summary, the full numerical pipeline is just applying the constrained Fiedler vector $f_2$ of the random-walk Laplacian $L_{\mathrm{rw}}$ ($\mathbb{E}_\pi[f_2] = 0$) to the known bounds of Cheeger's inequality. By sweeping across the sorted coordinates of $f_2$ to recover the minimum-conductance partition $S^*$, we verify empirically that the sweep conductance satisfies the inequality $\frac{\lambda_2}{2} \le \phi(S^*) \le \sqrt{2\lambda_2}$ across kernel bandwidths $\sigma$, anchored around the conventional median heuristic $\sigma_{\mathrm{med}} = \sqrt{\operatorname{median}(d_{ij}^2)}$ \cite{zelnik2004}. To test multi-sector recovery directly, this two-way Cheeger sweep cut is then evaluated alongside standard $k = 4$ Ng--Jordan--Weiss (NJW) spectral clustering—which row-normalizes the bottom four eigenvectors of $L_{\mathrm{sym}}$ onto the unit sphere prior to clustering \cite{ng2002}—as well as Euclidean $k$-means baselines on the raw standardized return series.
+
+
+
+
+\FloatBarrier
+\section*{IV. Numerical Experiment}
+We structure our empirical evaluation into four head-to-head comparisons across distinct clustering paradigms: (i) the two-way Cheeger sweep cut across kernel bandwidths, (ii) four-way recursive Cheeger bisection, (iii) simultaneous $k = 4$ Ng--Jordan--Weiss (NJW) spectral clustering (validated against \texttt{scikit-learn}), and (iv) Euclidean $k$-means baselines on standardized and raw returns. The first-pass two-way Cheeger sweep serves as the foundational baseline for all subsequent experiments, as it directly operationalizes the constructive proof of Cheeger's inequality.
+
+Selecting an appropriate kernel bandwidth $\sigma$ for our affinity graph is an empirical trade-off. Because the adjacency matrix $W_{ij} = \exp(-d_{ij}^2 / (2\sigma^2))$ is parameterized directly by $\sigma$, the resulting transition probabilities, spectral gap $\lambda_2$, and Cheeger constant $h_G$ are all governed by $\sigma$. Figure~\ref{fig:cheeger_bounds} illustrates the empirical distribution of the sweep conductance $\phi(S^*)$ alongside its theoretical bounds $[\lambda_2/2, \sqrt{2\lambda_2}]$ across a grid of bandwidths, benchmarked against the standard parameter-free median heuristic $\sigma_{\mathrm{med}} = \sqrt{\operatorname{median}(d_{ij}^2)}$ introduced by Zelnik-Manor and Perona \cite{zelnik2004}:
+
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.80\textwidth]{Cheeger_bounds.png}
+    \caption{Empirical verification of Cheeger's inequality ($\frac{\lambda_2}{2} \le \phi(S^*) \le \sqrt{2\lambda_2}$) across kernel bandwidths $\sigma$, highlighting the Zelnik-Manor and Perona median heuristic $\sigma_{\mathrm{med}} = 1.20$.}
+    \label{fig:cheeger_bounds}
+\end{figure}
+
+The graph demonstrates convergence behavior at the median heuristic ($\sigma_{\mathrm{med}} = 1.20$), where sweep conductance $\phi(S^*)$ approaches the lower bound $\lambda_2/2$ and sits furthest below the upper bound $\sqrt{2\lambda_2}$. Additionally, the lowest $\sigma$ yields the lowest conductance on the graph, which is unsurprising since $\sigma$ acts as a measure of cluster ``stickiness'' when defining adjacency (a low $\sigma$ drives the negative exponent $-d_{ij}^2/(2\sigma^2)$ further negative, suppressing $W_{ij}$ toward zero so cross-cluster conductance drops).
+
+At the median heuristic $\sigma_{\mathrm{med}} = 1.20$, manually computing $k = 4$ Ng--Jordan--Weiss (NJW) spectral clustering requires recomputing the symmetric normalized Laplacian $L_{\mathrm{sym}} = I - D^{-1/2}WD^{-1/2}$ at $\sigma_{\mathrm{med}}$, extracting its bottom four eigenvectors $U \in \mathbb{R}^{40 \times 4}$, and projecting each row onto the unit sphere ($Y_{ij} = U_{ij}/\|U_{i,\cdot}\|_2$) prior to $k$-means assignment \cite{ng2002}. Because NJW is a comparative metric, we will omit the full derivation short of noting that it use the same NCut algorithm as the random walk, with $S_c$ using the exact same conductance metric $\phi(S_c) = \frac{Q(S_c, \bar{S}_c)}{\min(\pi(S_c), \pi(\bar{S}_c))}$.
+
+The only trick in computing the Euclidean $k$-means baselines lies in feature scaling—specifically, comparing rebased returns vs. z-score standardized returns, which is an important part of analysis in Part V. Finally, constructing a four-way Cheeger sweep is the most involved baseline to implement: we first take the initial two-way sweep partition $(S^*, \bar{S}^*)$ and recursively run the Cheeger sweep on the induced subgraphs of both halves, splitting $S^*$ into $(S^*_1, S^*_2)$ and $\bar{S}^*$ into $(S^*_3, S^*_4)$. Note that recursive bisection grows exponentially with tree depth $d$, requiring $2^d - 1$ independent spectral sweep subproblems to generate $2^d$ clusters (meaning our $k=4$ partition requires two 'divisions', or three total sweeps). We set it up like a normal random walk iterated like a binary tree:
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.72\textwidth]{cheeger_tree.png}
+    \caption{Binary representation of a four-way recursive Cheeger sweep ($d = 2$ divisions, requiring $2^d - 1 = 3$ independent spectral sweep subproblems).}
+    \label{fig:cheeger_tree}
+\end{figure}
+
+\section*{V. Analysis}
+\subsection*{5.1 Findings and Interpretation}
+
+The resulting outputs from our experimental setup convey several interesting variations of Laplacian selection. 
+
+% Make sure \usepackage{threeparttable} is in your preamble
+
+To begin, the first-pass Cheeger sweep at the median heuristic ($\sigma_{\mathrm{med}} = 1.20$) returned a minimum conductance of $\phi(S^*) = 0.4834$ and partitioned $S^*$ into the following 20 equities:
+
+\begin{table}[htbp]
+\centering
+\begin{threeparttable}
+\renewcommand{\arraystretch}{1.2}
+\caption{Composition of the first-pass two-way Cheeger sweep cut $S^*$ ($n = 20$ equities at $\sigma_{\mathrm{med}} = 1.20$), illustrating a balanced macro-regime split between defensive/enterprise equities and high-beta cyclical sectors.}
+\label{tab:sweep_composition}
+\begin{tabular}{l c l}
+\hline
+\textbf{GICS Sector} & \textbf{Count in $S^*$} & \textbf{Equities Included in $S^*$} \\
+\hline
+Utilities & 10 / 10 & \texttt{ED, WEC, DUK, AEP, SO, XEL, D, EXC, NEE, SRE} \\
+Information Technology & 9 / 10 & \texttt{IBM, ACN, CSCO, AAPL, MSFT, ORCL, ADBE, INTC, CRM} \\
+Financials & 1 / 10 & \texttt{BLK} \\
+Energy & 0 / 10 & --- \\
+\hline
+\end{tabular}
+\begin{tablenotes}
+\footnotesize
+\item \textit{Note:} Uses the median heuristic $\sigma_{\mathrm{med}} = 1.20$ for consistency across analysis benchmarks in Table~\ref{tab:clustering_comparison}. The table differs from the accompanying notebook which uses sample $\sigma = 0.50$, with conductance $\phi(S^*) = 0.2735$), and is a table for method reference only.
+
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+Without doing further analysis on the stocks themselves, we can deduce a clear split among financial sectors that tells a story for both individual stocks and how they relate to each other. This is further evidenced by running a simple 2 cluster kmeans algorithm for comparison:
+\begin{table}[htbp]
+\centering
+\begin{threeparttable}
+\renewcommand{\arraystretch}{1.2}
+\caption{Composition of the $k = 2$ Euclidean $k$-means minor cluster $C_1$ ($n = 10$ equities, standardized returns), contrasted against the balanced $20/20$ Cheeger sweep partition in Table~\ref{tab:sweep_composition}.}
+\label{tab:kmeans_k2}
+\begin{tabular}{l c l}
+\hline
+\textbf{GICS Sector} & \textbf{Count in $C_1$} & \textbf{Equities Included in $C_1$} \\
+\hline
+Utilities & 10 / 10 & \texttt{NEE, DUK, SO, D, AEP, EXC, SRE, XEL, ED, WEC} \\
+Information Technology & 0 / 10 & --- \\
+Financials & 0 / 10 & --- \\
+Energy & 0 / 10 & --- \\
+\hline
+\end{tabular}
+\begin{tablenotes}
+\footnotesize
+\item \textit{Note:} Because conductance normalizes boundary flow by $\min(\pi(S), \pi(\bar{S}))$, the Cheeger sweep favors a balanced $20/20$ regime split ($\phi(S^*) = 0.4834$), whereas $k = 2$ Euclidean $k$-means minimizes unnormalized within-cluster inertia by isolating the 10 Utilities against a 30-stock cyclical super-cluster ($C_0$).
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+
+While one might be tempted to decry the kmeans algorithm as myopic, it does a good job at what it is supposed to do for a computationally simple first pass. All 10 utilities getting clustered together still gives valuable information that our cheeger cut does not, telling us that utilities live together geometrically so closely that they are insulated from other equities after n=50 iterations. As such, both tables work together to tell a story - the cheeger cut slices our universe such that leakage over a boundary is minimized, while iteratively running kmeans describes families of equities on both sides. 
+\par
+With the weaknesses of kmeans above, the last step is to compare another spectral clustering technique to our Cheeger Sweep. We use the Ng-Jordan-Weiss algorithm, which yeidls the following results (compared to scikit-learns Spectral Clustering module for clarity):
+
+
+
+
+
+\begin{table}[htbp]
+\centering
+\renewcommand{\arraystretch}{1.25}
+\caption{Head-to-head comparison of Cheeger sweep partitions, $k=4$ Ng--Jordan--Weiss (NJW) spectral clustering, and Euclidean $k$-means baselines across 40 S\&P 500 equities ($\sigma_{\mathrm{med}} = 1.20$).}
+\label{tab:clustering_comparison}
+\begin{tabular}{l c c c c}
+\hline
+\textbf{Method} & \textbf{Clusters ($k$)} & \textbf{ARI} & \textbf{NMI} & \textbf{Mean Conductance} \\
+\hline
+2-Way Cheeger Sweep ($f_2$) & 2 & --- & --- & 0.4834 \\
+4-Way Recursive Cheeger Sweep & 4 & 0.8700 & 0.8828 & 0.7187 \\
+Manual NJW Spectral Clustering & 4 & \textbf{1.0000} & \textbf{1.0000} & \textbf{0.7165} \\
+\texttt{scikit-learn} Spectral Clustering & 4 & \textbf{1.0000} & \textbf{1.0000} & \textbf{0.7165} \\
+Euclidean $k$-Means (Standardized Returns) & 4 & \textbf{1.0000} & \textbf{1.0000} & \textbf{---} \\
+Euclidean $k$-Means (Raw Returns) & 4 & 0.8710 & 0.9058 & --- \\
+\hline
+\end{tabular}
+\end{table}
+
+A few things of note stand out from these benchmarks. First, Euclidean $k$-means on standardized returns achieves a perfect $\mathrm{ARI} = 1.0000$ and $\mathrm{NMI} = 1.0000$. This is directly attributable to z-score normalization—scaling each equity's return series to zero mean and unit variance rather than using raw percentage changes—which projects every asset onto a hypersphere of uniform radius and mitigates volatility dispersion. Essentially, the norms are constrained by tightened bounds which prevents misclassification due to drift. 
+
+Second, manual $k = 4$ NJW spectral clustering achieves a mean conductance across all four clusters of $0.7165$, roughly $0.0022$ units tighter than the recursive four-way Cheeger sweep ($0.7187$). While a $0.0022$ conductance margin on a 40-stock sample is modest rather than definitive proof of universal superiority, it reflects a clear structural difference in utility between the two paradigms. Our initial two-way Cheeger sweep isolated a sticky macro-regime boundary ($\phi(S^*) = 0.4834$), whereas expanding to four partitions materially raised cluster conductance—a direct corollary of both the higher-order Cheeger spectrum ($\lambda_2 \le \lambda_3 \le \lambda_4$, as dividing the graph into smaller stationary masses increases boundary leakage) and the myopic error compounding of greedy recursive bisection, which cannot reassign early boundary crossovers (such as \texttt{NVDA} and \texttt{BLK}) once committed in the first split.
+
+\subsection*{5.2 Takeaways and Potential Next Steps}
+
+Without further statistical substantiation, we can tentatively assume that Table~\ref{tab:sweep_composition} represents some relationship between all included stocks, and advise any hedging portfolio that grouped equities present defensive risk insomuch as regime likeness. It is also reasonable to assume the generalized established inelasticity of Utilities together (not as a result of our kmeans, but an accepted market phenomenon further supported by the cursory k=2 split) relative to the rest of the market. Any conclusion regarding the grouping superiority of NJW or a 4-way Cheeger split for multiple partitions, however, is decidedly advised against without further investigation. One is permitted to brood over their respective computational costs weighing the exponential $2^d - 1$ subproblem tree of recursive bisection against a single $n \times n$ eigendecomposition under simultaneous NJW embedding. 
+
+This paper is primarily a mathematical explanation and implementation guide for stochastic spectral clustering, and as such is not extrapolatable to industry-wide financial axioms. However, the initial tables show promise for expansion - further statistical analysis may reveal reproducible clustering tendencies amongst asset classes. As an exercise in optimism I would prescribe any intrepid market-maker the following:
+
+\begin{itemize}
+    \item \textbf{Expansion of Equity Sectors and Individual Stocks:} Scaling beyond 40 large-cap equities across four GICS sectors to broader index universes and multi-asset classes to test whether spectral bottlenecks persist out-of-sample.
+    \item \textbf{Within- and Cross-Cluster Correlation Diagnostics:} Computing and tracking rolling Pearson correlation distributions across grouped equities to quantify intra-cluster cohesion and regime stability over time.
+    \item \textbf{Time-Series Analysis of Iterated Defensive Positions:} Recomputing rolling Fiedler sweep cuts $S^*_t$ and spectral gaps $\lambda_2(t)$ over different periods to backtest whether dynamically tilting toward low-conductance defensive clusters dampens tail drawdowns during market stress.
+    \item \textbf{Monte Carlo Simulations for Cross-Cluster Allocation:} Simulating multi-regime return paths conditioned on the time-series optimized clusters to optimize portfolio weights and assess cluster hedging utility
+\end{itemize}
+
+
+
+\section*{VI. Bibliography}
+
+\begin{thebibliography}{9}
+
+\bibitem{cheeger1970}
+J.~Cheeger, ``A lower bound for the smallest eigenvalue of the Laplacian,'' in \emph{Problems in Analysis}, Princeton University Press, pp.~195--199, 1970.
+
+\bibitem{chung1997}
+F.~R.~K.~Chung, \emph{Spectral Graph Theory}, CBMS Regional Conference Series in Mathematics, No.~92, American Mathematical Society, 1997.
+
+\bibitem{levin2017}
+D.~A.~Levin and Y.~Peres, \emph{Markov Chains and Mixing Times}, 2nd ed., American Mathematical Society, 2017.
+
+\bibitem{mantegna1999}
+R.~N.~Mantegna, ``Hierarchical structure in financial markets,'' \emph{The European Physical Journal B}, vol.~11, no.~1, pp.~193--197, 1999.
+
+\bibitem{ng2002}
+A.~Y.~Ng, M.~I.~Jordan, and Y.~Weiss, ``On spectral clustering: Analysis and an algorithm,'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~14, pp.~849--856, 2002.
+
+\bibitem{shi2000}
+J.~Shi and J.~Malik, ``Normalized cuts and image segmentation,'' \emph{IEEE Transactions on Pattern Analysis and Machine Intelligence}, vol.~22, no.~8, pp.~888--905, 2000.
+
+\bibitem{vonluxburg2007}
+U.~von Luxburg, ``A tutorial on spectral clustering,'' \emph{Statistics and Computing}, vol.~17, no.~4, pp.~395--416, 2007.
+
+\bibitem{zelnik2004}
+L.~Zelnik-Manor and P.~Perona, ``Self-tuning spectral clustering,'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~17, pp.~1601--1608, 2004.
+
+\end{thebibliography}
+
+\end{document}
